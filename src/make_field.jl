@@ -45,7 +45,23 @@ make_laserfield(args...; kwargs...) = LaserField(args...; kwargs...)
 
 LaserField(d) = LaserField(; d...)
 
-function LaserField(; form::String, is_vecpot::Bool, pargs...)
+"""
+    LaserField(; form, is_vecpot, polarization="z", kwargs...)
+
+Make a laser field from the parameters used in the Fortran laserfields library. `polarization` (`"x"`, `"y"`, `"z"`, or a real
+or complex vector like `[1,0,1]` or `[1,0.5im,0]`) is described in [`PolarizedLaserField`](@ref), which is the type returned for
+fields that are not along z. For fields along z, the scalar field is returned.
+
+`lambda_nm = 0` or `omega = 0` gives a field without oscillation: E(t) is given by the envelope, or A(t) for `is_vecpot=true`
+(scaled such that the maximum of |E(t)| is E0). The phase and chirp have to be zero in that case, and `polarization` real.
+"""
+function LaserField(; polarization="z", kwargs...)
+    pulse = _scalar_laserfield(; kwargs...)
+    pol = polarization_vector(polarization)
+    return pol == SVector(0.,0.,1.) ? pulse : PolarizedLaserField(pulse, pol)
+end
+
+function _scalar_laserfield(; form::String, is_vecpot::Bool, pargs...)
     args = values(pargs)
     if form == "readin"
         return InterpolatingLaserField(args.datafile; is_vecpot=is_vecpot)
@@ -59,12 +75,15 @@ function LaserField(; form::String, is_vecpot::Bool, pargs...)
     end
 
     E0 = @select_param args (E0 => args.E0, intensity_Wcm2 => sqrt(args.intensity_Wcm2 * au_wcm2toel2))
-    ω0 = @select_param args (ω0 => args.ω0, omega => args.omega, lambda_nm => 2π*au_c / (args.lambda_nm * au_nm))
+    ω0 = @select_param args (ω0 => args.ω0, omega => args.omega, lambda_nm => iszero(args.lambda_nm) ? 0. : 2π*au_c / (args.lambda_nm * au_nm))
     ϕ0 = @select_param args (ϕ0 => args.ϕ0, phase_pi => π*args.phase_pi, 0.)
     chirp = @select_param args begin
         chirp => args.chirp
         linear_chirp_rate_w0as => ω0 * args.linear_chirp_rate_w0as / au_as
         0.
+    end
+    if iszero(ω0) && !iszero(get(args, :linear_chirp_rate_w0as, 0))
+        throw(ArgumentError("fields without oscillation (ω0 = 0) cannot have a chirp"))
     end
     t0 = @select_param args (t0 => args.t0, peak_time => args.peak_time, peak_time_as => args.peak_time_as * au_as)
     duration = @select_param args (duration => args.duration, duration_as => args.duration_as * au_as)

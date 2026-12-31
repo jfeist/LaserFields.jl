@@ -52,5 +52,9 @@ using SnoopPrecompile
         lf = GaussianLaserField(; is_vecpot=true, ϕ0=π, E0=1., ω0=1., t0=0., σ=1., chirp=0.)
         ts = start_time(lf):TX(lf)/100:end_time(lf)
         lf.(ts)
+        for lfp in (PolarizedLaserField(lf,"x"), PolarizedLaserField(lf,[1,im,0]))
+            E_field_vec.(lfp,ts)
+            A_field_vec.(lfp,ts)
+        end
     end
 end

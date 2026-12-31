@@ -1,12 +1,15 @@
 macro _laserfield_struct(Name,args...)
     nfreefields = 5
     defs = Any[]
+    argnames = Symbol[]
     for arg in args
         if arg isa Symbol
             nfreefields += 1
             push!(defs, :($(arg)::$(Symbol(:T,nfreefields))))
+            push!(argnames, arg)
         elseif arg isa Expr && arg.head == :(::)
             push!(defs, arg)
+            push!(argnames, arg.args[1])
         else
             throw(ArgumentError("invalid argument to new_lf_field"))
         end
@@ -19,6 +22,7 @@ macro _laserfield_struct(Name,args...)
     end
 
     Ts = Symbol.(:T,1:nfreefields)
+    freeargs = [:E0; :ω0; :t0; :ϕ0; :chirp; [a for a in args if a isa Symbol]]
     esc(quote
         Base.@kwdef struct $(Name){$(Ts...)} <: $(DerivT)
             is_vecpot::Bool
@@ -28,6 +32,12 @@ macro _laserfield_struct(Name,args...)
             ϕ0::T4
             chirp::T5
             $(defs...)
+            function $(Name)(is_vecpot,E0,ω0,t0,ϕ0,chirp,$(argnames...))
+                if iszero(ω0) && !(iszero(ϕ0) && iszero(chirp))
+                    throw(ArgumentError("fields without oscillation (ω0 = 0) cannot have a phase or chirp, but ϕ0 = $ϕ0 and chirp = $chirp"))
+                end
+                new{$((:(typeof($a)) for a in freeargs)...)}(is_vecpot,E0,ω0,t0,ϕ0,chirp,$(argnames...))
+            end
         end
     end)
 end
@@ -38,6 +48,8 @@ end
 _envelope(lf::GaussianLaserField,tr) = (env = lf.E0 * exp(-tr^2/(2*lf.σ^2)); (env, -env * tr/lf.σ^2))
 # F[exp(-z*t^2)] = exp(-w^2/4z)/sqrt(2z) (for real(z)>0)
 _envelope_fourier(lf::GaussianLaserField,ω) = (z = 0.5/lf.σ^2 - 1im*lf.chirp; lf.E0 * exp(-ω^2/4z) / sqrt(2z))
+# maximum of |d/dt exp(-t²/2σ²)|
+_max_slope(lf::GaussianLaserField) = exp(-0.5)/lf.σ
 start_time(lf::GaussianLaserField) = lf.t0 - GAUSSIAN_TIME_CUTOFF_SIGMA*lf.σ
 end_time(  lf::GaussianLaserField) = lf.t0 + GAUSSIAN_TIME_CUTOFF_SIGMA*lf.σ
 Teff(lf::GaussianLaserField,n_photon) = lf.σ * sqrt(π/n_photon)
@@ -88,6 +100,8 @@ function _envelope_fourier(lf::SinExpLaserField,ω)
     return lf.E0/2^n * res
 end
 
+# maximum of |d/dt cos(πt/T)^n|, which is at sin(πt/T)² = 1/n
+_max_slope(lf::SinExpLaserField) = (n = lf.exponent; π/lf.T * sqrt(n) * (1-1/n)^((n-1)/2))
 start_time(lf::SinExpLaserField) = lf.t0 - lf.T/2
 end_time(  lf::SinExpLaserField) = lf.t0 + lf.T/2
 Teff(lf::SinExpLaserField,n_photon) = lf.T * gamma(0.5 + n_photon*lf.exponent) / (sqrt(π)*gamma(1 + n_photon*lf.exponent))
@@ -116,6 +130,9 @@ ramponfunc(::LinearFlatTopLaserField,trel) = trel
 ramponfuncpr(::LinearFlatTopLaserField,trel) = 1.
 ramponfunc(::Linear2FlatTopLaserField,trel) = sin(π/2*trel)^2
 ramponfuncpr(::Linear2FlatTopLaserField,trel) = sin(π*trel) * π/2
+
+_max_slope(lf::LinearFlatTopLaserField) = 1/lf.Tramp
+_max_slope(lf::Linear2FlatTopLaserField) = π/2lf.Tramp
 
 function _envelope_fourier(lf::LinearFlatTopLaserField,ω)
     lf.chirp == 0 || error("Fourier transform of 'linear' field with chirp not implemented!")
