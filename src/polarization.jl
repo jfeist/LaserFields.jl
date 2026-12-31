@@ -29,8 +29,9 @@ of a linearly polarized field with the same cycle-averaged intensity, and the pe
 
 For fields without oscillation (`ω0 = 0`) and those read from a file, p has to be real.
 
-The field is obtained as a vector (x,y,z) with [`E_field_vec`](@ref), [`A_field_vec`](@ref), etc. The functions that
-return a number (`lf(t)`, `E_field`, `A_field`, ...) are only defined for fields along z, and throw an error otherwise.
+`lf(t)`, `E_field(lf,t)`, `A_field(lf,t)`, `E_fourier(lf,ω)`, etc. return the field as a vector (x,y,z) (an `SVector`), for all
+polarizations, including `"z"`. Fields without a polarization return a number instead, and `PolarizedLaserField(lf,"z")` gives
+the same field as a vector.
 The parameters of the pulse (`lf.E0`, `lf.ω0`, `lf.t0`, ...) can be accessed directly.
 """
 struct PolarizedLaserField{L<:LaserField,T<:Union{Float64,ComplexF64}} <: LaserField
@@ -115,72 +116,20 @@ TX(lf::PolarizedLaserField) = TX(lf.pulse)
 envelope(lf::PolarizedLaserField,t) = envelope(lf.pulse,t)
 Teff(lf::PolarizedLaserField,n_photon) = Teff(lf.pulse,n_photon)
 
-# is the field along z?
-_is_z_field(::LaserField) = true
-_is_z_field(lf::PolarizedLaserField) = iszero(lf.pol[1]) && iszero(lf.pol[2])
-_is_z_field(lf::LaserFieldCollection) = all(_is_z_field, lf.lfs)
-
-# fields without polarization are along z
-_zvec(x) = SVector(zero(x), zero(x), x)
-
 for (f,fpos) in ((:E_field,:E_posfreq), (:A_field,:A_posfreq))
-    fvec, fposvec = Symbol(f,:_vec), Symbol(fpos,:_vec)
     @eval begin
-        $fvec(lf::LaserField,t) = _zvec($f(lf,t))
-        $fvec(lf::PolarizedLaserField{<:LaserField,Float64},t) = lf.pol * $f(lf.pulse,t)
-        $fvec(lf::PolarizedLaserField{<:LaserField,ComplexF64},t) = 2 * real(lf.pol * $fpos(lf.pulse,t))
-        $fposvec(lf::LaserField,t) = _zvec($fpos(lf,t))
-        $fposvec(lf::PolarizedLaserField,t) = lf.pol * $fpos(lf.pulse,t)
+        $f(lf::PolarizedLaserField{<:LaserField,Float64},t) = lf.pol * $f(lf.pulse,t)
+        $f(lf::PolarizedLaserField{<:LaserField,ComplexF64},t) = 2 * real(lf.pol * $fpos(lf.pulse,t))
+        $fpos(lf::PolarizedLaserField,t) = lf.pol * $fpos(lf.pulse,t)
     end
 end
 
-E_fourier_vec(lf::LaserField,ω) = _zvec(E_fourier(lf,ω))
-E_fourier_vec(lf::PolarizedLaserField{<:LaserField,Float64},ω) = lf.pol * E_fourier(lf.pulse,ω)
-function E_fourier_vec(lf::PolarizedLaserField{<:LaserField,ComplexF64},ω)
+E_fourier(lf::PolarizedLaserField{<:LaserField,Float64},ω) = lf.pol * E_fourier(lf.pulse,ω)
+function E_fourier(lf::PolarizedLaserField{<:LaserField,ComplexF64},ω)
     # E(t) = p E⁺(t) + p* E⁻(t)
     Epos, Eneg = _E_fourier_parts(lf.pulse,ω)
     return lf.pol * Epos + conj(lf.pol) * Eneg
 end
-A_fourier_vec(lf::LaserField,ω) = E_fourier_vec(lf,ω) / (-1im*ω)
-
-for f in (:E_field, :A_field, :E_posfreq, :A_posfreq, :E_fourier, :A_fourier)
-    fvec = Symbol(f,:_vec)
-    @eval begin
-        function $f(lf::PolarizedLaserField,t)
-            _is_z_field(lf) || _throw_not_z($(string(f)),lf)
-            return $fvec(lf,t)[3]
-        end
-        $fvec(lf::LaserFieldCollection,t) = sum(Base.Fix2($fvec,t), lf.lfs)
-    end
-end
-@noinline _throw_not_z(f,lf) = throw(ArgumentError(
-    "$f is only defined for laser fields along z, but the field has polarization $(lf.pol). Use $(f)_vec to get the field " *
-    "as a vector (x,y,z), or lf.pulse for the pulse without polarization."))
-
-"""
-    E_field_vec(lf,t)
-    A_field_vec(lf,t)
-
-Electric field and vector potential as vectors (x,y,z) (an `SVector`). Fields without polarization are along z.
-"""
-E_field_vec, A_field_vec
-
-"""
-    E_posfreq_vec(lf,t)
-    A_posfreq_vec(lf,t)
-
-Positive-frequency parts of the electric field and vector potential as (complex) vectors (x,y,z), see
-[`E_posfreq`](@ref).
-"""
-E_posfreq_vec, A_posfreq_vec
-
-"""
-    E_fourier_vec(lf,ω)
-    A_fourier_vec(lf,ω)
-
-Fourier transforms of the components (x,y,z) of the electric field and vector potential.
-"""
-E_fourier_vec, A_fourier_vec
 
 """
     polarization_symmetry(lf)
@@ -191,11 +140,13 @@ a named tuple with
 - `z_fields`, `xy_fields`: there are fields with components along z / in the xy plane,
 - `single_axis`: all fields are linearly polarized along the same axis,
 - `coplanar`: all fields are in the same plane.
+All fields need to have a polarization, as the direction is not defined otherwise.
 """
 polarization_symmetry(lf::LaserField) = polarization_symmetry((lf,))
 polarization_symmetry(lfs) = _polarization_symmetry(reduce(vcat, (_polarization_vectors(lf) for lf in lfs)))
 
-_polarization_vectors(::LaserField) = [SVector{3,ComplexF64}(0,0,1)]
+_polarization_vectors(::LaserField) =
+    throw(ArgumentError("the laser field does not have a polarization, use PolarizedLaserField(lf,\"z\") to add one"))
 _polarization_vectors(lf::PolarizedLaserField) = [SVector{3,ComplexF64}(lf.pol)]
 _polarization_vectors(lf::LaserFieldCollection) = reduce(vcat, (_polarization_vectors(l) for l in lf.lfs))
 

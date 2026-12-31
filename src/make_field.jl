@@ -46,19 +46,18 @@ make_laserfield(args...; kwargs...) = LaserField(args...; kwargs...)
 LaserField(d) = LaserField(; d...)
 
 """
-    LaserField(; form, is_vecpot, polarization="z", kwargs...)
+    LaserField(; form, is_vecpot, [polarization], kwargs...)
 
-Make a laser field from the parameters used in the Fortran laserfields library. `polarization` (`"x"`, `"y"`, `"z"`, or a real
-or complex vector like `[1,0,1]` or `[1,0.5im,0]`) is described in [`PolarizedLaserField`](@ref), which is the type returned for
-fields that are not along z. For fields along z, the scalar field is returned.
+Make a laser field from the parameters used in the Fortran laserfields library. Without `polarization` (or with `nothing`), this
+is a scalar field, i.e., `E_field(lf,t)` etc. return a number. With `polarization` (`"x"`, `"y"`, `"z"`, or a real or complex
+vector like `[1,0,1]` or `[1,0.5im,0]`), it is a [`PolarizedLaserField`](@ref), and they return a vector (x,y,z).
 
 `lambda_nm = 0` or `omega = 0` gives a field without oscillation: E(t) is given by the envelope, or A(t) for `is_vecpot=true`
 (scaled such that the maximum of |E(t)| is E0). The phase and chirp have to be zero in that case, and `polarization` real.
 """
-function LaserField(; polarization="z", kwargs...)
+function LaserField(; polarization=nothing, kwargs...)
     pulse = _scalar_laserfield(; kwargs...)
-    pol = polarization_vector(polarization)
-    return pol == SVector(0.,0.,1.) ? pulse : PolarizedLaserField(pulse, pol)
+    return isnothing(polarization) ? pulse : PolarizedLaserField(pulse, polarization)
 end
 
 function _scalar_laserfield(; form::String, is_vecpot::Bool, pargs...)

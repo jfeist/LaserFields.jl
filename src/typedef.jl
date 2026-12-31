@@ -106,17 +106,25 @@ A_fourier(lf::LaserField,ω) = E_fourier(lf,ω) / (-1im*ω)
 """
     LaserFieldCollection(lfs)
 
-Sum of several laser fields (a vector or tuple). The fields can have different polarizations, see
-[`PolarizedLaserField`](@ref). As for single fields, the functions that return a number (`lf(t)`, `E_field`, ...) are only
-defined if all fields are along z, and [`E_field_vec`](@ref) etc. return the field as a vector for any polarization.
+Sum of several laser fields (a vector or tuple). Either none of the fields has a polarization, and `lf(t)`, `E_field(lf,t)`, etc.
+return a number, or all of them have one (see [`PolarizedLaserField`](@ref)), which can be different for each field, and they
+return a vector (x,y,z). Fields with and without polarization cannot be mixed, as the direction of the latter is not defined. Use
+`PolarizedLaserField(lf,"z")` to give a polarization to a field without one.
 """
 struct LaserFieldCollection{T} <: LaserField
     lfs::T
+    function LaserFieldCollection(lfs::T) where T
+        if any(_has_polarization, lfs) && !all(_has_polarization, lfs)
+            throw(ArgumentError("cannot mix fields with and without polarization in a LaserFieldCollection, use PolarizedLaserField(lf,\"z\") to add a polarization to a field"))
+        end
+        new{T}(lfs)
+    end
 end
 start_time(lf::LaserFieldCollection) = minimum(start_time, lf.lfs)
 end_time(lf::LaserFieldCollection) = maximum(end_time, lf.lfs)
 TX(lf::LaserFieldCollection) = minimum(TX, lf.lfs)
-for f in (:E_field, :A_field, :E_fourier, :A_fourier, :E_posfreq, :A_posfreq, :envelope)
+envelope(lf::LaserFieldCollection,t) = sum(Base.Fix2(envelope,t), lf.lfs)
+for f in (:E_field, :A_field, :E_fourier, :A_fourier, :E_posfreq, :A_posfreq)
     @eval $f(lf::LaserFieldCollection, t) = sum(Base.Fix2($f,t), lf.lfs)
 end
 _E_fourier_parts(lf::LaserFieldCollection,ω) = reduce((a,b) -> a .+ b, (_E_fourier_parts(l,ω) for l in lf.lfs))

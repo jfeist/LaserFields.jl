@@ -4,7 +4,7 @@ using Test
 
 @testset "LaserFields.jl" begin
     using LaserFields
-    using LaserFields: GaussianLaserField, SinExpLaserField, LinearFlatTopLaserField, Linear2FlatTopLaserField, InterpolatingLaserField
+    using LaserFields: SVector, GaussianLaserField, SinExpLaserField, LinearFlatTopLaserField, Linear2FlatTopLaserField, InterpolatingLaserField
 
     general_args = (is_vecpot=true, E0=1.5, ω0=0.12, t0=500., chirp=0., ϕ0=0.8π)
     general_args_nonvec = (is_vecpot=false, E0=1.5, ω0=0.12, t0=500., chirp=0., ϕ0=0.8π)
@@ -264,7 +264,7 @@ using Test
                     @test E_fourier(lf,ω) ≈ sum(@. Es * cis(-ω*ts)) * step(ts)/√(2π) atol=1e-3
                 end
             end
-            @test E_field_vec(LaserField(; form, is_vecpot, omega=0, polarization="x", form_exponent=exponent, args...), 430.) == [lf(430.),0,0]
+            @test E_field(LaserField(; form, is_vecpot, omega=0, polarization="x", form_exponent=exponent, args...), 430.) == [lf(430.),0,0]
             for kw in ((phase_pi=0.5,), (ϕ0=1.,), (chirp=1e-4,), (linear_chirp_rate_w0as=1e-4,), (polarization=[1,im,0],), (polarization=[im,0,0],))
                 @test_throws ArgumentError LaserField(; form, is_vecpot, omega=0, form_exponent=exponent, args..., kw...)
             end
@@ -293,21 +293,23 @@ using Test
         lf = mk()
         ts = 300.:7.3:700.
         ωs = (-0.13, -0.05, 0.02, 0.12, 0.15)
-        vecfuns = (E_field_vec=>E_field, A_field_vec=>A_field, E_posfreq_vec=>E_posfreq, A_posfreq_vec=>A_posfreq)
+        timefuns = (E_field, A_field, E_posfreq, A_posfreq)
+        fourierfuns = (E_fourier, A_fourier)
 
         @testset "along z" begin
-            # fields along z are not wrapped
+            # whether the result is a number or a vector only depends on whether polarization is given, not on its value
+            @test mk(polarization=nothing) === lf
+            @test lf(480.) isa Float64
             for pol in ("z", "Z", :z, "0,0,2", [0,0,1], [0.,0.,1.], [0,0,1+0im])
-                @test mk(polarization=pol) === lf
+                @test mk(polarization=pol) === PolarizedLaserField(lf, "z")
             end
-            for (fvec,f) in vecfuns, t in ts
-                @test fvec(lf,t) == [0,0,f(lf,t)]
+            lfz, lfm = mk(polarization="z"), mk(polarization="0,0,-1")
+            for (funs,xs) in ((timefuns,ts), (fourierfuns,ωs)), f in funs, x in xs
+                @test f(lfz,x) isa SVector{3}
+                @test f(lfz,x) == [0,0,f(lf,x)]
+                @test f(lfm,x) == [0,0,-f(lf,x)]
             end
-            # scalar functions can be used for all fields along z
-            lfm = mk(polarization="0,0,-1")
-            @test lfm isa PolarizedLaserField
-            @test all(lfm(t) == -lf(t) for t in ts)
-            @test all(E_fourier(lfm,ω) == -E_fourier(lf,ω) for ω in ωs)
+            @test lfz(480.) == E_field(lfz,480.)
         end
 
         @testset "linear" begin
@@ -316,12 +318,12 @@ using Test
                 @test lfp isa PolarizedLaserField
                 @test lfp.pol ≈ e
                 @test eltype(lfp.pol) == Float64
-                @test all(fvec(lfp,t) ≈ e * f(lf,t) for (fvec,f) in vecfuns, t in ts)
-                @test all(E_fourier_vec(lfp,ω) ≈ e * E_fourier(lf,ω) for ω in ωs)
-                @test all(A_fourier_vec(lfp,ω) ≈ e * A_fourier(lf,ω) for ω in ωs)
+                @test all(f(lfp,t) ≈ e * f(lf,t) for f in timefuns, t in ts)
+                @test all(E_fourier(lfp,ω) ≈ e * E_fourier(lf,ω) for ω in ωs)
+                @test all(A_fourier(lfp,ω) ≈ e * A_fourier(lf,ω) for ω in ωs)
             end
             # rounding errors do not change the direction, SVectors are also normalized
-            @test mk(polarization=[sin(π),0,-cos(π)]) === lf
+            @test mk(polarization=[sin(π),0,-cos(π)]).pol === SVector(0.,0.,1.)
             @test PolarizedLaserField(lf, mk(polarization="x").pol * 3).pol == [1,0,0]
         end
 
@@ -331,12 +333,12 @@ using Test
             lfp = mk(; is_vecpot, polarization=e1+im*ε*e2)
             lf1 = mk(; is_vecpot)
             lf2 = mk(; is_vecpot, ϕ0=0.3π-π/2)
-            funs = is_vecpot ? (E_field_vec=>E_field, A_field_vec=>A_field) : (E_field_vec=>E_field,)
-            for (fvec,f) in funs
-                @test all(isapprox(fvec(lfp,t), (e1*f(lf1,t) + ε*e2*f(lf2,t))/√(1+ε^2), atol=1e-12) for t in ts)
+            funs = is_vecpot ? (E_field, A_field) : (E_field,)
+            for f in funs
+                @test all(isapprox(f(lfp,t), (e1*f(lf1,t) + ε*e2*f(lf2,t))/√(1+ε^2), atol=1e-12) for t in ts)
             end
-            @test all(E_field_vec(lfp,t) ≈ 2real(E_posfreq_vec(lfp,t)) for t in ts)
-            @test all(E_fourier_vec(lfp,ω) ≈ (e1*E_fourier(lf1,ω) + ε*e2*E_fourier(lf2,ω))/√(1+ε^2) for ω in ωs)
+            @test all(E_field(lfp,t) ≈ 2real(E_posfreq(lfp,t)) for t in ts)
+            @test all(E_fourier(lfp,ω) ≈ (e1*E_fourier(lf1,ω) + ε*e2*E_fourier(lf2,ω))/√(1+ε^2) for ω in ωs)
         end
 
         @testset "conventions" begin
@@ -344,7 +346,7 @@ using Test
             T = 2π/0.12
             tc = (0:99) .* (T/100)
             for ε in (0, 0.4, 1, -1)
-                Es = [E_field_vec(cw(ε),t) for t in tc]
+                Es = [E_field(cw(ε),t) for t in tc]
                 # cycle-averaged intensity does not depend on ε, peak field strength is E0/√(1+ε²)
                 @test sum(sum(abs2,E) for E in Es)/100 ≈ 1.5^2/2
                 @test maximum(sqrt(sum(abs2,E)) for E in Es) ≈ 1.5/√(1+ε^2)
@@ -360,19 +362,17 @@ using Test
                 lfp, lf1, lf2 = mk(; is_vecpot, polarization=p), mk(; is_vecpot), mk(; is_vecpot, ϕ0=-0.2π)
                 pn = p/sqrt(sum(abs2,p))
                 @test lfp.pol ≈ pn
-                @test all(isapprox(E_field_vec(lfp,t), real(pn)*lf1(t) + imag(pn)*lf2(t), atol=1e-13) for t in ts)
-                is_vecpot && @test all(isapprox(A_field_vec(lfp,t), real(pn)*A_field(lf1,t) + imag(pn)*A_field(lf2,t), atol=1e-12) for t in ts)
-                @test all(isapprox(E_fourier_vec(lfp,ω), real(pn)*E_fourier(lf1,ω) + imag(pn)*E_fourier(lf2,ω), atol=1e-11) for ω in ωs)
+                @test all(isapprox(E_field(lfp,t), real(pn)*lf1(t) + imag(pn)*lf2(t), atol=1e-13) for t in ts)
+                is_vecpot && @test all(isapprox(A_field(lfp,t), real(pn)*A_field(lf1,t) + imag(pn)*A_field(lf2,t), atol=1e-12) for t in ts)
+                @test all(isapprox(E_fourier(lfp,ω), real(pn)*E_fourier(lf1,ω) + imag(pn)*E_fourier(lf2,ω), atol=1e-11) for ω in ωs)
             end
             # a phase of p adds to the phase of the pulse
             for p in ([1,0,0], [1,0.5im,0], [1,im,0], [0,0,1]), α in (π/2, 0.3, -2.)
-                @test all(isapprox(E_field_vec(mk(polarization=cis(α)*p),t), E_field_vec(mk(polarization=p, ϕ0=0.3π-α),t), atol=1e-12) for t in ts)
+                @test all(isapprox(E_field(mk(polarization=cis(α)*p),t), E_field(mk(polarization=p, ϕ0=0.3π-α),t), atol=1e-12) for t in ts)
             end
-            # functions that return a number for fields along z
             lfz, lfz2 = mk(polarization="0,0,1+i"), mk(ϕ0=0.05π)
-            @test all(isapprox(f(lfz,t), f(lfz2,t), atol=1e-12) for (_,f) in vecfuns, t in ts)
-            @test all(isapprox(f(lfz,ω), f(lfz2,ω), atol=1e-10) for f in (E_fourier,A_fourier), ω in ωs)
-            @test LaserFieldCollection([lf,lfz])(480.) ≈ lf(480.) + lfz2(480.)
+            @test all(isapprox(f(lfz,t), [0,0,f(lfz2,t)], atol=1e-12) for f in timefuns, t in ts)
+            @test all(isapprox(f(lfz,ω), [0,0,f(lfz2,ω)], atol=1e-10) for f in fourierfuns, ω in ωs)
         end
 
         @testset "input syntax" begin
@@ -401,9 +401,9 @@ using Test
                  [[13.260309643992327-4.056501625149796im, -26.520619287984655+8.113003250299592im, 26.520619287984655-8.113003250299592im], [-10.541257726495772-12.548053114500426im, 21.082515452991544+25.096106229000853im, -21.082515452991544-25.096106229000853im]]),
             ]
             for (lfp, E, A, F) in refs
-                @test all(isapprox(E_field_vec(lfp,t), x, atol=1e-11) for (t,x) in zip((470.,500.,585.), E))
-                @test all(isapprox(A_field_vec(lfp,t), x, atol=1e-11) for (t,x) in zip((470.,500.,585.), A))
-                @test all(isapprox(E_fourier_vec(lfp,ω), x, atol=1e-10) for (ω,x) in zip((0.11,-0.13), F))
+                @test all(isapprox(E_field(lfp,t), x, atol=1e-11) for (t,x) in zip((470.,500.,585.), E))
+                @test all(isapprox(A_field(lfp,t), x, atol=1e-11) for (t,x) in zip((470.,500.,585.), A))
+                @test all(isapprox(E_fourier(lfp,ω), x, atol=1e-10) for (ω,x) in zip((0.11,-0.13), F))
             end
         end
 
@@ -418,40 +418,44 @@ using Test
         end
 
         @testset "collections" begin
-            lfx, lfc = mk(polarization="x"), mk(polarization=[-0.5im,1,0], ω0=0.2)
-            coll = LaserFieldCollection((lf, lfx, lfc))
-            for (fvec,_) in vecfuns
-                @test all(fvec(coll,t) ≈ fvec(lf,t) + fvec(lfx,t) + fvec(lfc,t) for t in ts)
+            lfz, lfx, lfc = mk(polarization="z"), mk(polarization="x"), mk(polarization=[-0.5im,1,0], ω0=0.2)
+            for lfs in ((lfz, lfx, lfc), (lfx, lfc), (lfz, lfz), (lf, mk(ω0=0.2))), coll in (LaserFieldCollection(lfs), LaserFieldCollection(collect(lfs)))
+                @test all(f(coll,x) ≈ sum(f(l,x) for l in lfs) for (funs,xs) in ((timefuns,ts), (fourierfuns,ωs)) for f in funs, x in xs)
             end
-            @test all(E_fourier_vec(coll,ω) ≈ E_fourier_vec(lf,ω) + E_fourier_vec(lfx,ω) + E_fourier_vec(lfc,ω) for ω in ωs)
+            coll = LaserFieldCollection((lfz, lfx, lfc))
+            @test LaserFieldCollection([lfz,coll])(480.) ≈ lfz(480.) + coll(480.)
+            # either all or none of the fields have a polarization
+            colls = LaserFieldCollection([lf,lf])
+            for lfs in ((lf, lfz), (lfx, lf), (lfx, lfc, lf), (lf, lf, lfx), (lf, coll), (colls, lfx), (colls, coll))
+                @test_throws ArgumentError LaserFieldCollection(lfs)
+                @test_throws ArgumentError LaserFieldCollection(collect(lfs))
+            end
+            @test coll(480.) isa SVector{3,Float64}
+            @test envelope(coll,480.) ≈ 3*envelope(lf,480.)
             @test LaserFields.TX(coll) == 2π/0.2
-            @test_throws ArgumentError coll(500.)
-            # a collection of fields along z can get a polarization as a whole
+            # the type of the result can be inferred
+            for l in (lf, lfx, lfc, coll, LaserFieldCollection([lf,lf])), f in timefuns
+                @inferred f(l,480.)
+            end
+            # a collection of fields without polarization can get one as a whole
             collz = LaserFieldCollection([lf, mk(ω0=0.2)])
-            @test all(E_field_vec(collz,t) ≈ [0,0,collz(t)] for t in ts)
+            @test collz(480.) isa Float64
+            @test all(PolarizedLaserField(collz,"z")(t) ≈ [0,0,collz(t)] for t in ts)
             collp = PolarizedLaserField(collz, [1,im,0])
             collp2 = LaserFieldCollection([mk(polarization=[1,im,0]), mk(ω0=0.2, polarization=[1,im,0])])
-            @test all(E_field_vec(collp,t) ≈ E_field_vec(collp2,t) for t in ts)
-            @test all(E_fourier_vec(collp,ω) ≈ E_fourier_vec(collp2,ω) for ω in ωs)
+            @test all(E_field(collp,t) ≈ E_field(collp2,t) for t in ts)
+            @test all(E_fourier(collp,ω) ≈ E_fourier(collp2,ω) for ω in ωs)
             @test_throws ArgumentError PolarizedLaserField(coll, "x")
+            @test_throws ArgumentError PolarizedLaserField(lfx, "y")
         end
 
         @testset "readin" begin
             lfr = InterpolatingLaserField("laserdat.dat", is_vecpot=true)
             lfp = LaserField(form="readin", is_vecpot=true, datafile="laserdat.dat", polarization="1,1,0")
-            @test all(E_field_vec(lfp,t) ≈ [1,1,0]/√2 * E_field(lfr,t) for t in 0.:50.:700.)
+            @test all(E_field(lfp,t) ≈ [1,1,0]/√2 * E_field(lfr,t) for t in 0.:50.:700.)
             @test_throws ArgumentError PolarizedLaserField(lfr, [1,im,0])
             @test_throws ArgumentError PolarizedLaserField(lfr, [im,0,0])
             @test_throws ArgumentError PolarizedLaserField(LaserFieldCollection([lf,lfr]), [1,im,0])
-        end
-
-        @testset "errors" begin
-            for f in (E_field, A_field, E_posfreq, A_posfreq, E_fourier, A_fourier)
-                @test_throws ArgumentError f(mk(polarization="x"), 0.1)
-                @test_throws ArgumentError f(mk(polarization="1,0,1"), 0.1)
-            end
-            @test_throws ArgumentError mk(polarization="x")(500.)
-            @test_throws ArgumentError PolarizedLaserField(mk(polarization="x"), "y")
         end
 
         @testset "symmetry" begin
@@ -473,9 +477,13 @@ using Test
             @test sym("0.1+1e-13i,0.7+7e-13i,0.3+3e-13i", "0.1,0.7,0.3") == (true, true, true, true)
             @test sym("1,2i,0", "2i,1,0") == (false, true, false, true)
             @test sym("0,1,i") == (true, true, false, true)
-            @test polarization_symmetry(lf) == polarization_symmetry([lf])
-            coll = LaserFieldCollection((lf, mk(polarization="x")))
-            @test polarization_symmetry(coll) == polarization_symmetry((lf, mk(polarization="x")))
+            lfz, lfx = mk(polarization="z"), mk(polarization="x")
+            @test polarization_symmetry(lfz) == polarization_symmetry([lfz])
+            @test polarization_symmetry(LaserFieldCollection((lfz,lfx))) == polarization_symmetry((lfz,lfx))
+            # the direction of fields without polarization is not defined
+            for l in (lf, [lf], (lfx,lf), LaserFieldCollection([lf,lf]))
+                @test_throws ArgumentError polarization_symmetry(l)
+            end
         end
     end
 end

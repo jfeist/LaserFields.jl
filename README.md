@@ -42,27 +42,29 @@ collection, to support use cases where this is used to define maximum time step
 in a numerical propagation, or the maximum frequency evaluated in a Fourier
 transform.
 
-By default, fields are linearly polarized along z. Other polarizations are
-specified with the argument `polarization`, which can be `"x"`, `"y"`, `"z"`, a
-real vector like `[1,0,1]` for linear polarization, or a complex vector like
-`[1,im,0]` (circular) or `[1,0.5im,0]` (elliptical). Vectors can also be given
-as strings, e.g., `"1,0.5i,0"`, and are normalized. For `[1,im,0]`, the field
-rotates counterclockwise in the xy plane. A phase of the vector adds to the
-phase of the oscillation, e.g., `[im,0,0]` gives the same field as `[1,0,0]`
-with `phase_pi` reduced by 0.5. The intensity is the
-cycle-averaged one, so that the peak field strength is smaller than `E0` for
-elliptical polarization (`E0/√2` for circular polarization). E.g., for a
+By default, fields do not have a polarization, and the functions above return
+numbers. With the argument `polarization`, they return vectors (x,y,z) instead
+(as an `SVector`). It can be `"x"`, `"y"`, `"z"`, a real vector like `[1,0,1]`
+for linear polarization, or a complex vector like `[1,im,0]` (circular) or
+`[1,0.5im,0]` (elliptical). Vectors can also be given as strings, e.g.,
+`"1,0.5i,0"`, and are normalized. For `[1,im,0]`, the field rotates
+counterclockwise in the xy plane. A phase of the vector adds to the phase of the
+oscillation, e.g., `[im,0,0]` gives the same field as `[1,0,0]` with `phase_pi`
+reduced by 0.5. The intensity is the cycle-averaged one, so that the peak field
+strength is smaller than `E0` for elliptical polarization (`E0/√2` for circular polarization). E.g., for a
 circularly polarized pulse:
 ```julia
 lf = LaserField(form="gaussianI", is_vecpot=true, lambda_nm=800,
                 intensity_Wcm2=1e14, duration_as=6000, peak_time_as=7000,
                 polarization=[1,im,0])
+Ex, Ey, Ez = lf(t)
 ```
-The functions `E_field_vec(lf,t)`, `A_field_vec(lf,t)`, `E_fourier_vec(lf,ω)`,
-and `A_fourier_vec(lf,ω)` return the vector (x,y,z) for all fields, including
-`LaserFieldCollection`s of fields with different polarizations. The functions
-that return a number (`lf(t)`, `E_field(lf,t)`, ...) are only defined for fields
-along z, and throw an error otherwise.
+Whether the result is a number or a vector only depends on whether `polarization`
+is given, not on its value, i.e., it is also a vector for `polarization="z"`. The
+fields in a `LaserFieldCollection` can have different polarizations, but it is
+not possible to mix fields with and without polarization, as the direction of
+the latter is not defined. `PolarizedLaserField(lf,"z")` adds a polarization to an
+existing field without one (or a collection of such fields).
 
 `lambda_nm=0` (or `omega=0`) gives a field without oscillation, where `E(t)` is
 the envelope of the pulse, or `A(t)` if `is_vecpot=true` (scaled such that the

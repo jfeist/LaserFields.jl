@@ -53,8 +53,8 @@ using SnoopPrecompile
         ts = start_time(lf):TX(lf)/100:end_time(lf)
         lf.(ts)
         for lfp in (PolarizedLaserField(lf,"x"), PolarizedLaserField(lf,[1,im,0]))
-            E_field_vec.(lfp,ts)
-            A_field_vec.(lfp,ts)
+            E_field.(lfp,ts)
+            A_field.(lfp,ts)
         end
     end
 end
