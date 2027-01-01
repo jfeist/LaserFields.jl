@@ -46,10 +46,9 @@ By default, fields do not have a polarization, and the functions above return
 numbers. With the argument `polarization`, they return vectors (x,y,z) instead
 (as an `SVector`). It can be `"x"`, `"y"`, `"z"`, a real vector like `[1,0,1]`
 for linear polarization, or a complex vector like `[1,im,0]` (circular) or
-`[1,0.5im,0]` (elliptical). Vectors can also be given as strings, e.g.,
-`"1,0.5i,0"`, and are normalized. For `[1,im,0]`, the field rotates
-counterclockwise in the xy plane. A phase of the vector adds to the phase of the
-oscillation, e.g., `[im,0,0]` gives the same field as `[1,0,0]` with `phase_pi`
+`[1,0.5im,0]` (elliptical). Vectors are normalized. For `[1,im,0]`, the field
+rotates counterclockwise in the xy plane. A phase of the vector adds to the phase
+of the oscillation, e.g., `[im,0,0]` gives the same field as `[1,0,0]` with `phase_pi`
 reduced by 0.5. The intensity is the cycle-averaged one, so that the peak field
 strength is smaller than `E0` for elliptical polarization (`E0/√2` for circular polarization). E.g., for a
 circularly polarized pulse:

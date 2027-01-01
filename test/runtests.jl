@@ -300,10 +300,10 @@ using Test
             # whether the result is a number or a vector only depends on whether polarization is given, not on its value
             @test mk(polarization=nothing) === lf
             @test lf(480.) isa Float64
-            for pol in ("z", "Z", :z, "0,0,2", [0,0,1], [0.,0.,1.], [0,0,1+0im])
+            for pol in ("z", [0,0,2], (0,0,1), [0,0,1], [0.,0.,1.], [0,0,1+0im])
                 @test mk(polarization=pol) === PolarizedLaserField(lf, "z")
             end
-            lfz, lfm = mk(polarization="z"), mk(polarization="0,0,-1")
+            lfz, lfm = mk(polarization="z"), mk(polarization=[0,0,-1])
             for (funs,xs) in ((timefuns,ts), (fourierfuns,ωs)), f in funs, x in xs
                 @test f(lfz,x) isa SVector{3}
                 @test f(lfz,x) == [0,0,f(lf,x)]
@@ -313,7 +313,7 @@ using Test
         end
 
         @testset "linear" begin
-            for (pol,e) in ("x"=>[1,0,0], "y"=>[0,1,0], "1,0,1"=>[1,0,1]/√2, "1 0 1"=>[1,0,1]/√2, [1,-2,2]=>[1,-2,2]/3)
+            for (pol,e) in ("x"=>[1,0,0], "y"=>[0,1,0], [1,0,1]=>[1,0,1]/√2, [1,-2,2]=>[1,-2,2]/3)
                 lfp = mk(polarization=pol)
                 @test lfp isa PolarizedLaserField
                 @test lfp.pol ≈ e
@@ -370,18 +370,17 @@ using Test
             for p in ([1,0,0], [1,0.5im,0], [1,im,0], [0,0,1]), α in (π/2, 0.3, -2.)
                 @test all(isapprox(E_field(mk(polarization=cis(α)*p),t), E_field(mk(polarization=p, ϕ0=0.3π-α),t), atol=1e-12) for t in ts)
             end
-            lfz, lfz2 = mk(polarization="0,0,1+i"), mk(ϕ0=0.05π)
+            lfz, lfz2 = mk(polarization=[0,0,1+im]), mk(ϕ0=0.05π)
             @test all(isapprox(f(lfz,t), [0,0,f(lfz2,t)], atol=1e-12) for f in timefuns, t in ts)
             @test all(isapprox(f(lfz,ω), [0,0,f(lfz2,ω)], atol=1e-10) for f in fourierfuns, ω in ωs)
         end
 
-        @testset "input syntax" begin
-            for (p,v) in ("1,i,0"=>[1,im,0], "1 0.5I 0"=>[1,0.5im,0], "0, 1.5e1, +15j"=>[0,1,im], "i,-1,0"=>[im,-1,0], "1,-.5im,0"=>[1,-0.5im,0],
-                          "2.d0-1e-1im\t1+.2i  0"=>[2-0.1im,1+0.2im,0], "1e0-i,1+i,0"=>[1-im,1+im,0], [1,"0.5i",0]=>[1,0.5im,0], ("1","0","-1")=>[1,0,-1])
-                @test mk(polarization=p).pol ≈ v/sqrt(sum(abs2,v))
+        @testset "input" begin
+            for p in ((1,0.5im,0), SVector(1,0.5im,0), Any[1,0.5im,0], [2,1im,0])
+                @test mk(polarization=p) == mk(polarization=[1,0.5im,0])
             end
-            for p in ("a", "1,2", "1,2,3,4", "1,2,a", "1,2*3,0", "1+,0,1", "1+5,0,1", "i5,0,1", "1e,0,1", "1,ii,0", "1,1+-i,0", "1,1i+1,0", "1,1 + i,0",
-                      "0,0,0", "NaN,0,1", "Inf,0,1", "", [1,0], [0,0,0], [NaN,0,1], [1,"a",0])
+            # strings are only possible for the axes
+            for p in ("a", "", "X", :x, "1,0,0", "xy", ["1","0","0"], [1,"0.5im",0], [1,0], [1,0,0,0], 1, [0,0,0], [NaN,0,1], [Inf,0,1])
                 @test_throws ArgumentError mk(polarization=p)
             end
         end
@@ -391,11 +390,11 @@ using Test
             # the library are tested with the same values
             pulse = GaussianLaserField(is_vecpot=true, E0=1.5, ω0=0.12, t0=500., chirp=1e-4, ϕ0=0.3π, σ=100.)
             refs = [
-                (PolarizedLaserField(pulse, "2-0.4i,1+0.8i,0"),
+                (PolarizedLaserField(pulse, [2-0.4im,1+0.8im,0]),
                  [[0.8482644586220988, 0.7188183259080492, 0.0], [-0.5306380113906067, -0.7692080395030381, 0.0], [-0.9152111652190672, -0.16136477079333497, 0.0]],
                  [[-7.0558393123822185, 0.6386208170176739, 0.0], [9.618473271651746, 1.7584298653521202, 0.0], [-3.5623586923640196, -4.544102171010754, 0.0]],
                  [[35.057508065763805-3.498971055274114im, 12.475642173061289-18.267617188554837im, 0.0+0.0im], [-32.51446873750699-26.009349926764415im, -0.6263479868949293-26.135732055763988im, 0.0+0.0im]]),
-                (PolarizedLaserField(pulse, "1,-2,2"),
+                (PolarizedLaserField(pulse, [1,-2,2]),
                  [[0.38779509692057346, -0.7755901938411469, 0.7755901938411469], [-0.29389262614623657, 0.5877852522924731, -0.5877852522924731], [-0.3197905701372971, 0.6395811402745942, -0.6395811402745942]],
                  [[-2.1631613314335816, 4.326322662867163, -4.326322662867163], [3.3709041432289477, -6.741808286457895, 6.741808286457895], [-1.8734825907105304, 3.7469651814210607, -3.7469651814210607]],
                  [[13.260309643992327-4.056501625149796im, -26.520619287984655+8.113003250299592im, 26.520619287984655-8.113003250299592im], [-10.541257726495772-12.548053114500426im, 21.082515452991544+25.096106229000853im, -21.082515452991544-25.096106229000853im]]),
@@ -451,7 +450,7 @@ using Test
 
         @testset "readin" begin
             lfr = InterpolatingLaserField("laserdat.dat", is_vecpot=true)
-            lfp = LaserField(form="readin", is_vecpot=true, datafile="laserdat.dat", polarization="1,1,0")
+            lfp = LaserField(form="readin", is_vecpot=true, datafile="laserdat.dat", polarization=[1,1,0])
             @test all(E_field(lfp,t) ≈ [1,1,0]/√2 * E_field(lfr,t) for t in 0.:50.:700.)
             @test_throws ArgumentError PolarizedLaserField(lfr, [1,im,0])
             @test_throws ArgumentError PolarizedLaserField(lfr, [im,0,0])
@@ -462,21 +461,21 @@ using Test
             sym(pols...) = Tuple(polarization_symmetry([mk(polarization=p) for p in pols]))
             # z_fields, xy_fields, single_axis, coplanar
             @test sym("z") == (true, false, true, true)
-            @test sym("z", "0,0,-1") == (true, false, true, true)
+            @test sym("z", [0,0,-1]) == (true, false, true, true)
             @test sym("x") == (false, true, true, true)
-            @test sym("1,0,1", "-1,0,-1") == (true, true, true, true)
+            @test sym([1,0,1], [-1,0,-1]) == (true, true, true, true)
             @test sym("x", "y") == (false, true, false, true)
-            @test sym("1,0.1i,0") == (false, true, false, true)
+            @test sym([1,0.1im,0]) == (false, true, false, true)
             @test sym("x", "z") == (true, true, false, true)
-            @test sym("x", "z", "1,0,3") == (true, true, false, true)
-            @test sym("1,i,0", "z") == (true, true, false, false)
-            @test sym("1+i,1+i,0", "-1,-1,0") == (false, true, true, true)
-            @test sym("i,0,0", "x") == (false, true, true, true)
-            @test sym("0,0,i", "0,0,1+i", "z") == (true, false, true, true)
-            @test sym("0.1+0.3i,0.7+2.1i,0.3+0.9i", "0.1,0.7,0.3") == (true, true, true, true)
-            @test sym("0.1+1e-13i,0.7+7e-13i,0.3+3e-13i", "0.1,0.7,0.3") == (true, true, true, true)
-            @test sym("1,2i,0", "2i,1,0") == (false, true, false, true)
-            @test sym("0,1,i") == (true, true, false, true)
+            @test sym("x", "z", [1,0,3]) == (true, true, false, true)
+            @test sym([1,im,0], "z") == (true, true, false, false)
+            @test sym([1+im,1+im,0], [-1,-1,0]) == (false, true, true, true)
+            @test sym([im,0,0], "x") == (false, true, true, true)
+            @test sym([0,0,im], [0,0,1+im], "z") == (true, false, true, true)
+            @test sym([0.1+0.3im,0.7+2.1im,0.3+0.9im], [0.1,0.7,0.3]) == (true, true, true, true)
+            @test sym([0.1+1e-13im,0.7+7e-13im,0.3+3e-13im], [0.1,0.7,0.3]) == (true, true, true, true)
+            @test sym([1,2im,0], [2im,1,0]) == (false, true, false, true)
+            @test sym([0,1,im]) == (true, true, false, true)
             lfz, lfx = mk(polarization="z"), mk(polarization="x")
             @test polarization_symmetry(lfz) == polarization_symmetry([lfz])
             @test polarization_symmetry(LaserFieldCollection((lfz,lfx))) == polarization_symmetry((lfz,lfx))

@@ -12,10 +12,8 @@ the same with a phase ϕ0 - π/2. For linear polarization, p is real and E(t) = 
 
 `polarization` can be
 - `"x"`, `"y"`, or `"z"`,
-- a real vector for linear polarization, e.g., `[1,0,1]`,
-- a complex vector for elliptical polarization, e.g., `[1,im,0]` (circular) or `[1,0.5im,0]`,
-- a string with three components, separated by commas or spaces, e.g., `"1,0,1"` or `"1,0.5i,0"`. The components can also be
-  strings, e.g., `[1,"0.5i",0]`.
+- a real vector (or tuple) for linear polarization, e.g., `[1,0,1]`,
+- a complex vector for elliptical polarization, e.g., `[1,im,0]` (circular) or `[1,0.5im,0]`.
 Vectors are normalized. For `[1,im,0]`, the field rotates counterclockwise in the xy plane (from x to y), such that absorption
 of a photon changes the magnetic quantum number by +1.
 
@@ -62,39 +60,19 @@ _has_carrier(lf::LaserFieldCollection) = all(_has_carrier, lf.lfs)
 
 Unit vector p (an `SVector`, real or complex) for the argument `polarization` described in [`PolarizedLaserField`](@ref).
 """
-polarization_vector(polarization) = _normalize_polarization(_parse_polarization(polarization))
-
-function _parse_polarization(pol::Union{AbstractString,Symbol})
-    s = lowercase(strip(string(pol)))
-    s == "x" && return SVector(1.,0.,0.)
-    s == "y" && return SVector(0.,1.,0.)
-    s == "z" && return SVector(0.,0.,1.)
-    v = split(s, r"[\s,]+"; keepempty=false)
-    length(v) == 3 || _throw_polarization(pol)
-    return _parse_polarization(v)
-end
-function _parse_polarization(pol)
-    length(pol) == 3 || _throw_polarization(pol)
-    v = SVector{3}(Tuple(_parse_component(x, pol) for x in pol))
-    all(isfinite, v) && !all(iszero, v) || throw(ArgumentError("polarization must be finite and nonzero, is $pol"))
-    return v
+polarization_vector(polarization::AbstractString) =
+    polarization == "x" ? SVector(1.,0.,0.) :
+    polarization == "y" ? SVector(0.,1.,0.) :
+    polarization == "z" ? SVector(0.,0.,1.) : _throw_polarization(polarization)
+polarization_vector(polarization) = _throw_polarization(polarization)
+function polarization_vector(polarization::Union{AbstractVector,Tuple})
+    length(polarization) == 3 && all(x -> x isa Number, polarization) || _throw_polarization(polarization)
+    pol = SVector{3}(Tuple(polarization))
+    all(isfinite, pol) && !all(iszero, pol) || throw(ArgumentError("polarization must be finite and nonzero, is $polarization"))
+    return _normalize_polarization(pol)
 end
 _throw_polarization(pol) =
-    throw(ArgumentError("polarization = $pol is not known, must be x, y, z, or a vector with three components like 1,0,1 or 1,0.5i,0"))
-
-# a number, or a string like "1", "-0.5i", "i", "1-i", "1e-1+2.5i", where the imaginary unit can be i, j, or im
-const _COMPONENT_REGEX = let num = raw"(?:\d+\.?\d*|\.\d+)(?:[ed][+-]?\d+)?"
-    Regex("^(?:([+-]?$num)|([+-]?$num)?((?:(?<=.)[+-]|^[+-]?)(?:$num)?)(?:im|i|j))\$")
-end
-_parse_component(x::Number, pol) = x
-function _parse_component(x::AbstractString, pol)
-    m = match(_COMPONENT_REGEX, lowercase(strip(x)))
-    isnothing(m) && _throw_polarization(pol)
-    num(s) = parse(Float64, replace(s, 'd'=>'e'))
-    isnothing(m[1]) || return complex(num(m[1]))
-    im_ = m[3] in ("","+") ? 1. : (m[3] == "-" ? -1. : num(m[3]))
-    return complex(isnothing(m[2]) ? 0. : num(m[2]), im_)
-end
+    throw(ArgumentError("polarization must be \"x\", \"y\", \"z\", or a vector with three (real or complex) numbers, is $(repr(pol))"))
 
 function _normalize_polarization(pol::SVector{3})
     # normalize the largest component first, to keep vectors along the axes exact
